@@ -14,7 +14,12 @@ class CallDetectionService(private val context: Context) {
 
     private val TAG = "CallCollector"
     private var lastState = TelephonyManager.CALL_STATE_IDLE
-    private val db = CallDatabase.getInstance(context)
+    private val db: CallDatabase? = try {
+        CallDatabase(context)
+    } catch (t: Throwable) {
+        Log.e(TAG, "❌ SQLite DB init failed", t)
+        null
+    }
 
     private val phoneStateListener = object : PhoneStateListener() {
         @Deprecated("Deprecated in Java")
@@ -86,11 +91,20 @@ class CallDetectionService(private val context: Context) {
                     )
 
                     CoroutineScope(Dispatchers.IO).launch {
-                        db.callDao().insert(entity)
-                        Log.d(
-                            TAG,
-                            "💾 Saved to DB: $number | ${CallRecord.typeFromInt(type)} | ${duration}s"
-                        )
+                        val safeDb = db
+                        if (safeDb == null) {
+                            Log.e(TAG, "DB not initialized; skipping insert for $number")
+                            return@launch
+                        }
+                        try {
+                            safeDb.insert(entity)
+                            Log.d(
+                                TAG,
+                                "💾 Saved to DB: $number | ${CallRecord.typeFromInt(type)} | ${duration}s"
+                            )
+                        } catch (t: Throwable) {
+                            Log.e(TAG, "❌ DB insert failed for $number", t)
+                        }
                     }
                 }
             }
