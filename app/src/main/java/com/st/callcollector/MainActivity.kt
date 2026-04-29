@@ -1,72 +1,62 @@
 package com.st.callcollector
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
-import android.widget.Button
-import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
+import com.st.callcollector.ui.dashboard.MainDashboardScreen
+import com.st.callcollector.ui.theme.CallCollectorTheme
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : ComponentActivity() {
 
     private val requiredPermissions = arrayOf(
         Manifest.permission.READ_CALL_LOG,
-        Manifest.permission.READ_PHONE_STATE
+        Manifest.permission.READ_PHONE_STATE,
     )
 
-    private lateinit var statusText: TextView
-    private lateinit var permissionButton: Button
-    private lateinit var callDetectionService: CallDetectionService
-
-    private val permissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-            updateUI()
-        }
+    private val permissionGrantedState = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
-
-        statusText = findViewById(R.id.statusText)
-        permissionButton = findViewById(R.id.permissionButton)
-        callDetectionService = CallDetectionService(this)
-
-        permissionButton.setOnClickListener {
-            permissionLauncher.launch(requiredPermissions)
+        permissionGrantedState.value = allPermissionsGranted()
+        setContent {
+            CallCollectorTheme {
+                val permissionsGranted by permissionGrantedState
+                val permissionLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestMultiplePermissions(),
+                ) { result ->
+                    permissionGrantedState.value = result.values.all { it }
+                }
+                MainDashboardScreen(
+                    permissionsGranted = permissionsGranted,
+                    onRequestPermissions = { permissionLauncher.launch(requiredPermissions) },
+                )
+            }
         }
-
-        updateUI()
     }
 
     override fun onResume() {
         super.onResume()
-        if (allPermissionsGranted()) {
-            callDetectionService.start()
+        permissionGrantedState.value = allPermissionsGranted()
+        if (permissionGrantedState.value) {
+            val serviceIntent = Intent(this, CallMonitorService::class.java)
+            startForegroundService(serviceIntent)
         }
     }
 
     override fun onPause() {
         super.onPause()
-        callDetectionService.stop()
+        // Keep foreground service running in background.
     }
 
-    private fun allPermissionsGranted(): Boolean {
-        return requiredPermissions.all {
-            ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
-        }
-    }
-
-    private fun updateUI() {
-        if (allPermissionsGranted()) {
-            statusText.text = "✅ Agent is active\nListening for calls..."
-            permissionButton.text = "Permissions Granted"
-            permissionButton.isEnabled = false
-        } else {
-            statusText.text = "⚠️ Permissions needed\nTap button below to grant"
-            permissionButton.text = "Grant Permissions"
-            permissionButton.isEnabled = true
-        }
+    private fun allPermissionsGranted(): Boolean = requiredPermissions.all {
+        ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
     }
 }

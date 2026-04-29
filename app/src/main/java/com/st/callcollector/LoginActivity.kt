@@ -83,19 +83,25 @@ class LoginActivity : AppCompatActivity() {
             OutputStreamWriter(conn.outputStream).use { it.write(body) }
 
             val responseCode = conn.responseCode
-            val response = conn.inputStream.bufferedReader().readText()
+            val response = if (responseCode in 200..299) {
+                conn.inputStream.bufferedReader().readText()
+            } else {
+                conn.errorStream?.bufferedReader()?.readText() ?: ""
+            }
 
             if (responseCode == 200) {
                 val json  = JSONObject(response)
                 val token = json.getString("token")
                 val user  = json.getJSONObject("user")
                 val name  = user.getString("name")
+                val userId = extractUserId(json, user)
 
                 // save token + user info
                 getSharedPreferences("callcollector", Context.MODE_PRIVATE).edit()
                     .putString("token", token)
                     .putString("userName", name)
                     .putString("userEmail", email)
+                    .putString("userId", userId)
                     .apply()
 
                 Pair(true, "OK")
@@ -111,5 +117,16 @@ class LoginActivity : AppCompatActivity() {
     private fun goToMain() {
         startActivity(Intent(this, MainActivity::class.java))
         finish()
+    }
+
+    private fun extractUserId(root: JSONObject, user: JSONObject): String {
+        return when {
+            root.has("user_id") && !root.isNull("user_id") -> root.getString("user_id")
+            root.has("userId") && !root.isNull("userId") -> root.getString("userId")
+            user.has("user_id") && !user.isNull("user_id") -> user.getString("user_id")
+            user.has("userId") && !user.isNull("userId") -> user.getString("userId")
+            user.has("id") && !user.isNull("id") -> user.getString("id")
+            else -> ""
+        }
     }
 }

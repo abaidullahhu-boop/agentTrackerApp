@@ -1,6 +1,7 @@
 package com.st.callcollector
 
 import android.content.Context
+import android.util.Base64
 import android.database.Cursor
 import android.provider.CallLog
 import android.telephony.PhoneStateListener
@@ -9,10 +10,16 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+import java.time.Instant
 
 class CallDetectionService(private val context: Context) {
 
     private val TAG = "CallCollector"
+    private val apiBaseUrl = "https://msj-app-ohhcy.ondigitalocean.app"
     private var lastState = TelephonyManager.CALL_STATE_IDLE
     private val db: CallDatabase? = try {
         CallDatabase(context)
@@ -61,6 +68,31 @@ class CallDetectionService(private val context: Context) {
         Log.d(TAG, "🛑 Call detection stopped")
     }
 
+    fun syncNow() {
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val safeDb = db
+                if (safeDb == null) {
+                    Log.e(TAG, "DB not initialized; skipping manual sync")
+                    return@launch
+                }
+                syncPendingCalls(safeDb)
+            } catch (t: Throwable) {
+                Log.e(TAG, "Manual sync crashed", t)
+            }
+        }
+    }
+
+    suspend fun syncNowWithResult(): SyncSummary {
+        val safeDb = db ?: return SyncSummary(
+            totalPending = 0,
+            syncedCount = 0,
+            failedCount = 0,
+            skippedMissingCredentials = true
+        )
+        return syncPendingCalls(safeDb)
+    }
+
     private fun readAndSaveCallLog() {
         try {
             val cursor: Cursor? = context.contentResolver.query(
@@ -102,6 +134,7 @@ class CallDetectionService(private val context: Context) {
                                 TAG,
                                 "💾 Saved to DB: $number | ${CallRecord.typeFromInt(type)} | ${duration}s"
                             )
+                            syncPendingCalls(safeDb)
                         } catch (t: Throwable) {
                             Log.e(TAG, "❌ DB insert failed for $number", t)
                         }
@@ -112,4 +145,103 @@ class CallDetectionService(private val context: Context) {
             Log.e(TAG, "❌ Error: ${e.message}")
         }
     }
+
+    private fun syncPendingCalls(db: CallDatabase): SyncSummary {
+        val prefs = context.getSharedPreferences("callcollector", Context.MODE_PRIVATE)
+        val token = prefs.getString("token", null).orEmpty()
+        val userId = prefs.getString("userId", null).orEmpty().ifBlank {
+            extractUserIdFromToken(token)
+        }
+
+        if (token.isBlank() || userId.isBlank()) {
+            Log.w(TAG, "Skipping sync: missing token or userId")
+            return SyncSummary(
+                totalPending = db.getPending().size,
+                syncedCount = 0,
+                failedCount = 0,
+                skippedMissingCredentials = true
+            )
+        }
+
+        val pendingCalls = db.getPending()
+        var syncedCount = 0
+        var failedCount = 0
+        for (call in pendingCalls) {
+            val synced = uploadCallLog(call, token, userId)
+            if (synced) {
+                db.markSynced(call.id)
+                syncedCount += 1
+            } else {
+                db.markFailed(call.id)
+                failedCount += 1
+            }
+        }
+        return SyncSummary(
+            totalPending = pendingCalls.size,
+            syncedCount = syncedCount,
+            failedCount = failedCount,
+            skippedMissingCredentials = false
+        )
+    }
+
+    private fun uploadCallLog(call: CallEntity, token: String, userId: String): Boolean {
+        return try {
+            val url = URL("$apiBaseUrl/api/call-logs")
+            val conn = url.openConnection() as HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.setRequestProperty("Authorization", "Bearer $token")
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("Accept", "*/*")
+            conn.doOutput = true
+            conn.connectTimeout = 10000
+            conn.readTimeout = 10000
+
+            val payload = JSONObject().apply {
+                put("user_id", userId)
+                put("phone_number", call.number)
+                put("call_duration", call.duration)
+                put("call_time", Instant.ofEpochMilli(call.timestamp).toString())
+            }
+
+            OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+
+            val responseCode = conn.responseCode
+            val responseBody = if (responseCode in 200..299) {
+                conn.inputStream.bufferedReader().readText()
+            } else {
+                conn.errorStream?.bufferedReader()?.readText() ?: ""
+            }
+
+            val bodySummary = responseBody.take(200).replace("\n", " ")
+            Log.d(TAG, "Sync response code=$responseCode body=$bodySummary")
+            responseCode in 200..299
+        } catch (e: Exception) {
+            Log.e(TAG, "Call-log upload failed for id=${call.id}: ${e.message}")
+            false
+        }
+    }
+
+    private fun extractUserIdFromToken(token: String): String {
+        return try {
+            val parts = token.split(".")
+            if (parts.size < 2) return ""
+            val payload = String(Base64.decode(parts[1], Base64.URL_SAFE or Base64.NO_WRAP))
+            val json = JSONObject(payload)
+            when {
+                json.has("user_id") && !json.isNull("user_id") -> json.getString("user_id")
+                json.has("userId") && !json.isNull("userId") -> json.getString("userId")
+                else -> ""
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not decode userId from token: ${e.message}")
+            ""
+        }
+    }
+
+    data class SyncSummary(
+        val totalPending: Int,
+        val syncedCount: Int,
+        val failedCount: Int,
+        val skippedMissingCredentials: Boolean,
+    )
 }
