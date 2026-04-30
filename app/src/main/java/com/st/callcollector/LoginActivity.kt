@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -19,24 +20,71 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 class LoginActivity : AppCompatActivity() {
+    private var crmBaseUrl: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_login)
 
-        // already logged in → skip to main
         val prefs = getSharedPreferences("callcollector", Context.MODE_PRIVATE)
-        if (prefs.getString("token", null) != null) {
+        val forceCrmSetup = intent.getBooleanExtra(EXTRA_FORCE_CRM_SETUP, false)
+        crmBaseUrl = CrmConfig.getBaseUrl(this)
+
+        if (!forceCrmSetup && crmBaseUrl != null && prefs.getString("token", null) != null) {
             goToMain()
             return
         }
 
-        setContentView(R.layout.activity_login)
-
+        val formTitle = findViewById<TextView>(R.id.formTitle)
+        val crmSetupContainer = findViewById<LinearLayout>(R.id.crmSetupContainer)
+        val loginContainer = findViewById<LinearLayout>(R.id.loginContainer)
+        val crmUrlField = findViewById<EditText>(R.id.crmUrlField)
+        val saveCrmButton = findViewById<Button>(R.id.saveCrmButton)
         val emailField    = findViewById<EditText>(R.id.emailField)
         val passwordField = findViewById<EditText>(R.id.passwordField)
         val loginButton   = findViewById<Button>(R.id.loginButton)
         val errorText     = findViewById<TextView>(R.id.errorText)
         val progressBar   = findViewById<ProgressBar>(R.id.progressBar)
+
+        fun showCrmSetup(prefill: String?) {
+            formTitle.text = "CRM Setup"
+            crmSetupContainer.visibility = View.VISIBLE
+            loginContainer.visibility = View.GONE
+            loginButton.visibility = View.GONE
+            progressBar.visibility = View.GONE
+            if (!prefill.isNullOrBlank()) {
+                crmUrlField.setText(prefill)
+                crmUrlField.setSelection(prefill.length)
+            }
+            errorText.visibility = View.GONE
+        }
+
+        fun showLoginForm() {
+            formTitle.text = "Sign In"
+            crmSetupContainer.visibility = View.GONE
+            loginContainer.visibility = View.VISIBLE
+            loginButton.visibility = View.VISIBLE
+            progressBar.visibility = View.GONE
+            errorText.visibility = View.GONE
+        }
+
+        saveCrmButton.setOnClickListener {
+            val input = crmUrlField.text.toString()
+            val saved = CrmConfig.saveBaseUrl(this, input)
+            if (saved == null) {
+                errorText.text = "Please enter a valid CRM URL"
+                errorText.visibility = View.VISIBLE
+            } else {
+                crmBaseUrl = saved
+                showLoginForm()
+            }
+        }
+
+        if (crmBaseUrl == null || forceCrmSetup) {
+            showCrmSetup(crmBaseUrl)
+        } else {
+            showLoginForm()
+        }
 
         loginButton.setOnClickListener {
             val email    = emailField.text.toString().trim()
@@ -69,8 +117,10 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun doLogin(email: String, password: String): Pair<Boolean, String> {
+        val baseUrl = crmBaseUrl ?: CrmConfig.getBaseUrl(this)
+            ?: return Pair(false, "CRM URL is not configured")
         return try {
-            val url = URL("https://msj-app-ohhcy.ondigitalocean.app/api/auth/login")
+            val url = URL("$baseUrl/api/auth/login")
             val conn = url.openConnection() as HttpURLConnection
             conn.requestMethod = "POST"
             conn.setRequestProperty("Content-Type", "application/json")
@@ -128,5 +178,9 @@ class LoginActivity : AppCompatActivity() {
             user.has("id") && !user.isNull("id") -> user.getString("id")
             else -> ""
         }
+    }
+
+    companion object {
+        const val EXTRA_FORCE_CRM_SETUP = "force_crm_setup"
     }
 }
