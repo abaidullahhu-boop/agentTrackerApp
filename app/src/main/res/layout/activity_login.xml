@@ -3,6 +3,7 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="#0B1222"
     android:fillViewport="true">
 
     <LinearLayout
@@ -10,7 +11,8 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:gravity="center_horizontal"
-        android:padding="24dp">
+        android:padding="24dp"
+        android:background="#0B1222">
 
         <!-- Header / Branding -->
         <LinearLayout
@@ -25,6 +27,7 @@
                 android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:src="@drawable/ic_launcher_foreground"
+                android:tint="#11BA83"
                 android:contentDescription="@string/app_name" />
 
             <TextView
@@ -39,11 +42,11 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Manage your professional call data with precision."
+                android:text="Manage your professional high-volume call data with precision."
                 android:textSize="14sp"
-                android:alpha="0.7"
+                android:alpha="1"
                 android:layout_marginTop="8dp"
-                android:textColor="#0b1c30"
+                android:textColor="#94A3B8"
                 android:maxLines="2"/>
         </LinearLayout>
 
@@ -64,7 +67,7 @@
                 android:textSize="24sp"
                 android:textStyle="bold"
                 android:layout_marginBottom="18dp"
-                android:textColor="#0b1c30"/>
+                android:textColor="#F8FAFC"/>
 
             <LinearLayout
                 android:id="@+id/crmSetupContainer"
@@ -82,7 +85,7 @@
                     android:textAllCaps="true"
                     android:alpha="0.8"
                     android:layout_marginBottom="8dp"
-                    android:textColor="#6c7a71"/>
+                    android:textColor="#94A3B8"/>
 
                 <EditText
                     android:id="@+id/crmUrlField"
@@ -93,8 +96,8 @@
                     android:layout_marginBottom="12dp"
                     android:background="@drawable/bg_login_input"
                     android:padding="14dp"
-                    android:textColor="#0b1c30"
-                    android:textColorHint="#bbcac0"/>
+                    android:textColor="#F8FAFC"
+                    android:textColorHint="#64748B"/>
 
                 <Button
                     android:id="@+id/saveCrmButton"
@@ -125,7 +128,7 @@
                     android:textAllCaps="true"
                     android:alpha="0.8"
                     android:layout_marginBottom="8dp"
-                    android:textColor="#6c7a71"/>
+                    android:textColor="#94A3B8"/>
 
                 <EditText
                     android:id="@+id/emailField"
@@ -136,8 +139,8 @@
                     android:layout_marginBottom="16dp"
                     android:background="@drawable/bg_login_input"
                     android:padding="14dp"
-                    android:textColor="#0b1c30"
-                    android:textColorHint="#bbcac0"/>
+                    android:textColor="#F8FAFC"
+                    android:textColorHint="#64748B"/>
 
                 <TextView
                     android:layout_width="match_parent"
@@ -148,7 +151,7 @@
                     android:textAllCaps="true"
                     android:alpha="0.8"
                     android:layout_marginBottom="8dp"
-                    android:textColor="#6c7a71"/>
+                    android:textColor="#94A3B8"/>
 
                 <EditText
                     android:id="@+id/passwordField"
@@ -159,8 +162,8 @@
                     android:layout_marginBottom="12dp"
                     android:background="@drawable/bg_login_input"
                     android:padding="14dp"
-                    android:textColor="#0b1c30"
-                    android:textColorHint="#bbcac0"/>
+                    android:textColor="#F8FAFC"
+                    android:textColorHint="#64748B"/>
             </LinearLayout>
 
             <!-- Error message state -->
@@ -168,7 +171,7 @@
                 android:id="@+id/errorText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textColor="#BA1A1A"
+                android:textColor="#FECACA"
                 android:textSize="13sp"
                 android:padding="12dp"
                 android:layout_marginTop="6dp"
@@ -203,9 +206,9 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Forgot password? Reset here"
-            android:textColor="#006C4A"
+                android:textColor="#11BA83"
             android:textSize="13sp"
-            android:alpha="0.85"
+                android:alpha="1"
             android:layout_marginTop="18dp"
             android:textStyle="bold"/>
     </LinearLayout>

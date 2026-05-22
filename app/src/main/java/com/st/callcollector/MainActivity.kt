@@ -27,7 +27,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         permissionGrantedState.value = allPermissionsGranted()
         setContent {
-            CallCollectorTheme {
+            CallCollectorTheme(darkTheme = true) {
                 val permissionsGranted by permissionGrantedState
                 val permissionLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestMultiplePermissions(),
@@ -45,9 +45,15 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         permissionGrantedState.value = allPermissionsGranted()
-        if (permissionGrantedState.value) {
+        if (permissionGrantedState.value && hasActiveSession()) {
+            val userId = SessionUserId.resolve(this)
+            if (userId.isNotBlank()) {
+                CallDatabase(this).reassignEmptyUserId(userId)
+            }
             val serviceIntent = Intent(this, CallMonitorService::class.java)
             startForegroundService(serviceIntent)
+            // Retry unsynced (PENDING/FAILED) calls when app returns to foreground.
+            CallDetectionService(applicationContext).syncNow()
         }
     }
 
@@ -58,5 +64,10 @@ class MainActivity : ComponentActivity() {
 
     private fun allPermissionsGranted(): Boolean = requiredPermissions.all {
         ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun hasActiveSession(): Boolean {
+        val prefs = getSharedPreferences("callcollector", MODE_PRIVATE)
+        return !prefs.getString("token", null).isNullOrBlank()
     }
 }

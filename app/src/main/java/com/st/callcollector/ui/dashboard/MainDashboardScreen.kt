@@ -62,6 +62,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -73,8 +74,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -96,8 +99,11 @@ import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
 import com.st.callcollector.CallDatabase
+import com.st.callcollector.CallMonitorService
 import com.st.callcollector.CallEntity
+import com.st.callcollector.CrmConfig
 import com.st.callcollector.LoginActivity
+import com.st.callcollector.SessionUserId
 import com.st.callcollector.SyncStatus
 import com.st.callcollector.ui.theme.DashboardEmeraldAccent
 import com.st.callcollector.ui.theme.DashboardError
@@ -160,10 +166,11 @@ fun MainDashboardScreen(
             runCatching {
                 val (total, pending, rows) = withContext(Dispatchers.IO) {
                     val db = CallDatabase(context)
+                    val currentUserId = SessionUserId.resolve(context)
                     Triple(
-                        db.getTotalCount(),
-                        db.getPendingCount(),
-                        db.getRecentCalls(80)
+                        db.getTotalCount(currentUserId),
+                        db.getPendingCount(currentUserId),
+                        db.getRecentCalls(currentUserId, 80)
                     )
                 }
                 totalCalls = total
@@ -352,100 +359,139 @@ fun MainDashboardScreen(
                     }
                 }
 
-                Column(
+                Box(
                     modifier = Modifier
                         .padding(innerPadding)
-                        .padding(horizontal = 20.dp)
                         .fillMaxSize(),
                 ) {
-                    Text(
-                        "Calls",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
-                    )
-                    Text(
-                        "Review and sync your communication history.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = DashboardOutline.copy(alpha = 0.9f),
-                        modifier = Modifier.padding(bottom = 14.dp),
-                    )
-
-                    Row(
+                    Column(
                         modifier = Modifier
-                            .horizontalScroll(rememberScrollState())
-                            .padding(bottom = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            .padding(horizontal = 20.dp)
+                            .fillMaxSize(),
                     ) {
-                        FilterPill(label = "All", selected = callFilter == 0, onClick = { callFilter = 0 })
-                        FilterPill(
-                            label = "Incoming",
-                            selected = callFilter == 1,
-                            onClick = { callFilter = 1 },
+                        Text(
+                            "Calls",
+                            style = MaterialTheme.typography.headlineLarge,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
                         )
-                        FilterPill(
-                            label = "Outgoing",
-                            selected = callFilter == 2,
-                            onClick = { callFilter = 2 },
+                        Text(
+                            "Review and sync your communication history.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = DashboardOutline.copy(alpha = 0.88f),
+                            modifier = Modifier.padding(bottom = 16.dp),
                         )
-                        FilterPill(
-                            label = "Missed",
-                            selected = callFilter == 3,
-                            onClick = { callFilter = 3 },
-                        )
-                    }
 
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        if (filteredCalls.isEmpty()) {
-                            item {
-                                Text(
-                                    "No calls to display.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = DashboardOutline.copy(alpha = 0.85f),
-                                    modifier = Modifier.padding(top = 24.dp, bottom = 24.dp),
-                                )
-                            }
-                        } else {
-                            lazyItems(filteredCalls, key = { it.id }) { call ->
-                                CallListCard(
-                                    call = call,
-                                    timeFmt = timeFmt,
-                                    onStatusIconClick = {
-                                        if (call.syncStatus != SyncStatus.SYNCED) {
-                                            scope.launch(Dispatchers.IO) {
-                                                runCatching {
-                                                    CallDetectionService(context.applicationContext).syncNowWithResult()
-                                                }.onFailure { t ->
-                                                    Log.e("CallCollector", "Retry tap sync failed", t)
-                                                }.onSuccess { summary ->
-                                                    withContext(Dispatchers.Main) {
-                                                        val message = when {
-                                                            summary.skippedMissingCredentials ->
-                                                                "Sync skipped: please login again."
-                                                            summary.totalPending == 0 ->
-                                                                "No pending call logs to sync."
-                                                            summary.syncedCount > 0 && summary.failedCount == 0 ->
-                                                                "Synced ${summary.syncedCount} call log(s)."
-                                                            summary.syncedCount > 0 ->
-                                                                "Synced ${summary.syncedCount}, failed ${summary.failedCount}."
-                                                            else ->
-                                                                "Sync failed. Please retry."
+                        Row(
+                            modifier = Modifier
+                                .horizontalScroll(rememberScrollState())
+                                .padding(bottom = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            FilterPill(label = "All", selected = callFilter == 0, onClick = { callFilter = 0 })
+                            FilterPill(
+                                label = "Incoming",
+                                selected = callFilter == 1,
+                                onClick = { callFilter = 1 },
+                            )
+                            FilterPill(
+                                label = "Outgoing",
+                                selected = callFilter == 2,
+                                onClick = { callFilter = 2 },
+                            )
+                            FilterPill(
+                                label = "Missed",
+                                selected = callFilter == 3,
+                                onClick = { callFilter = 3 },
+                            )
+                        }
+
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            if (filteredCalls.isEmpty()) {
+                                item {
+                                    Text(
+                                        "No calls to display.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = DashboardOutline.copy(alpha = 0.85f),
+                                        modifier = Modifier.padding(top = 24.dp, bottom = 24.dp),
+                                    )
+                                }
+                            } else {
+                                lazyItems(filteredCalls, key = { it.id }) { call ->
+                                    CallListCard(
+                                        call = call,
+                                        timeFmt = timeFmt,
+                                        onStatusIconClick = {
+                                            if (call.syncStatus != SyncStatus.SYNCED) {
+                                                scope.launch(Dispatchers.IO) {
+                                                    runCatching {
+                                                        CallDetectionService(context.applicationContext).syncNowWithResult()
+                                                    }.onFailure { t ->
+                                                        Log.e("CallCollector", "Retry tap sync failed", t)
+                                                    }.onSuccess { summary ->
+                                                        withContext(Dispatchers.Main) {
+                                                            val message = when {
+                                                                summary.skippedMissingCredentials ->
+                                                                    "Sync skipped: please login again."
+                                                                summary.totalPending == 0 ->
+                                                                    "No pending call logs to sync."
+                                                                summary.syncedCount > 0 && summary.failedCount == 0 ->
+                                                                    "Synced ${summary.syncedCount} call log(s)."
+                                                                summary.syncedCount > 0 ->
+                                                                    "Synced ${summary.syncedCount}, failed ${summary.failedCount}."
+                                                                else ->
+                                                                    "Sync failed. Please retry."
+                                                            }
+                                                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                                                         }
-                                                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                                                     }
                                                 }
                                             }
-                                        }
-                                    },
-                                )
+                                        },
+                                    )
+                                }
                             }
-                        }
 
-                        item { Spacer(Modifier.navigationBarsPadding()) }
-                        item { Spacer(Modifier.height(64.dp)) }
+                            item { Spacer(Modifier.navigationBarsPadding()) }
+                            item { Spacer(Modifier.height(80.dp)) }
+                        }
+                    }
+
+                    FloatingActionButton(
+                        onClick = {
+                            scope.launch(Dispatchers.IO) {
+                                runCatching {
+                                    CallDetectionService(context.applicationContext).syncNowWithResult()
+                                }.onSuccess { summary ->
+                                    withContext(Dispatchers.Main) {
+                                        val message = when {
+                                            summary.skippedMissingCredentials ->
+                                                "Sync skipped: please login again."
+                                            summary.totalPending == 0 ->
+                                                "No pending call logs to sync."
+                                            summary.syncedCount > 0 && summary.failedCount == 0 ->
+                                                "Synced ${summary.syncedCount} call log(s)."
+                                            summary.syncedCount > 0 ->
+                                                "Synced ${summary.syncedCount}, failed ${summary.failedCount}."
+                                            else ->
+                                                "Sync failed. Please retry."
+                                        }
+                                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .navigationBarsPadding()
+                            .padding(end = 20.dp, bottom = 16.dp),
+                        containerColor = DashboardPrimaryContainer,
+                        contentColor = DashboardOnPrimaryContainer,
+                    ) {
+                        Icon(Icons.Outlined.Sync, contentDescription = "Sync now")
                     }
                 }
             }
@@ -470,18 +516,81 @@ private fun SettingsTabContent(
     val context = LocalContext.current
     val activity = context as? Activity
     var trackingEnabled by remember { mutableStateOf(true) }
+    var showCrmDialog by remember { mutableStateOf(false) }
+    var crmUrlInput by remember { mutableStateOf(CrmConfig.getBaseUrl(context).orEmpty()) }
+
+    if (showCrmDialog) {
+        AlertDialog(
+            onDismissRequest = { showCrmDialog = false },
+            title = { Text("Change CRM URL") },
+            text = {
+                OutlinedTextField(
+                    value = crmUrlInput,
+                    onValueChange = { crmUrlInput = it },
+                    label = { Text("CRM Base URL") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val savedUrl = CrmConfig.saveBaseUrl(context, crmUrlInput)
+                        if (savedUrl == null) {
+                            Toast.makeText(context, "Please enter a valid CRM URL", Toast.LENGTH_SHORT).show()
+                            return@TextButton
+                        }
+                        context.stopService(Intent(context, CallMonitorService::class.java))
+                        context.getSharedPreferences("callcollector", Context.MODE_PRIVATE)
+                            .edit()
+                            .remove("token")
+                            .remove("userId")
+                            .remove("userName")
+                            .remove("userEmail")
+                            .apply()
+                        showCrmDialog = false
+                        val loginIntent = Intent(context, LoginActivity::class.java).apply {
+                            putExtra(LoginActivity.EXTRA_FORCE_CRM_SETUP, true)
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                        }
+                        context.startActivity(loginIntent)
+                        activity?.finish()
+                    },
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCrmDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
+
+        Text(
+            "Settings",
+            style = MaterialTheme.typography.headlineLarge,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
+        Text(
+            "Manage tracking, permissions, and account configuration.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = DashboardOutline.copy(alpha = 0.88f),
+            modifier = Modifier.padding(bottom = 14.dp),
+        )
 
         Card(
             colors = CardDefaults.cardColors(containerColor = DashboardSurface),
-            shape = RoundedCornerShape(10.dp),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            shape = RoundedCornerShape(12.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
         ) {
             Row(
                 modifier = Modifier
@@ -505,7 +614,7 @@ private fun SettingsTabContent(
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
 
         PermissionCard(
             title = "Call Logs",
@@ -530,19 +639,34 @@ private fun SettingsTabContent(
                 containerColor = DashboardPrimaryContainer,
                 contentColor = DashboardOnPrimaryContainer,
             ),
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(12.dp),
         ) {
             Icon(Icons.Outlined.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text("Re-check Permissions")
         }
 
+        Spacer(Modifier.height(12.dp))
+
+        Button(
+            onClick = {
+                crmUrlInput = CrmConfig.getBaseUrl(context).orEmpty()
+                showCrmDialog = true
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            Text("Change CRM URL")
+        }
+
         Spacer(Modifier.height(14.dp))
 
         Card(
             colors = CardDefaults.cardColors(containerColor = DashboardSurface),
-            shape = RoundedCornerShape(10.dp),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            shape = RoundedCornerShape(12.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
         ) {
             Column {
                 Text(
@@ -556,7 +680,7 @@ private fun SettingsTabContent(
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
 
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -588,9 +712,11 @@ private fun SettingsTabContent(
 
         Button(
             onClick = {
+                context.stopService(Intent(context, CallMonitorService::class.java))
                 context.getSharedPreferences("callcollector", Context.MODE_PRIVATE)
                     .edit()
                     .remove("token")
+                    .remove("userId")
                     .remove("userName")
                     .remove("userEmail")
                     .apply()
@@ -604,10 +730,10 @@ private fun SettingsTabContent(
                 .fillMaxWidth()
                 .height(48.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.errorContainer,
-                contentColor = MaterialTheme.colorScheme.error,
+                containerColor = DashboardError.copy(alpha = 0.18f),
+                contentColor = DashboardError,
             ),
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(12.dp),
         ) {
             Text("Logout", fontWeight = FontWeight.SemiBold)
         }
@@ -694,11 +820,17 @@ private fun FilterPill(
         onClick = onClick,
         shape = RoundedCornerShape(percent = 50),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (selected) DashboardPrimaryContainer else DashboardSurface,
+            containerColor = if (selected) DashboardPrimaryContainer else DashboardSurfaceVariant,
             contentColor = if (selected) DashboardOnPrimaryContainer else DashboardOutline.copy(alpha = 0.9f),
         ),
         elevation = null,
-        modifier = Modifier.height(38.dp),
+        modifier = Modifier
+            .height(38.dp)
+            .border(
+                width = 1.dp,
+                color = if (selected) DashboardPrimaryContainer.copy(alpha = 0f) else DashboardOutline.copy(alpha = 0.22f),
+                shape = RoundedCornerShape(percent = 50),
+            ),
     ) {
         Text(
             label.uppercase(Locale.getDefault()),
@@ -776,8 +908,8 @@ private fun CallListCard(
     Card(
         modifier = modifier,
         colors = CardDefaults.cardColors(containerColor = DashboardSurface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        shape = RoundedCornerShape(10.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        shape = RoundedCornerShape(12.dp),
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(

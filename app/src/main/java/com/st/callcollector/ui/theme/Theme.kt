@@ -32,14 +32,21 @@ private val DashboardLightScheme = lightColorScheme(
 )
 
 private val DashboardDarkScheme = darkColorScheme(
-    primary = Color(0xFF4EDEA4),
-    onPrimary = Color(0xFF002114),
-    primaryContainer = Color(0xFF005237),
+    primary = DashboardPrimary,
+    onPrimary = DashboardOnPrimaryContainer,
+    primaryContainer = Color(0xFF0A3F35),
     onPrimaryContainer = Color(0xFF6EFBBF),
-    background = Color(0xFF0B1724),
-    onBackground = Color(0xFFEAF1FF),
-    surface = Color(0xFF0B1724),
-    onSurface = Color(0xFFEAF1FF)
+    secondary = DashboardSecondary,
+    onSecondary = Color.White,
+    background = DashboardBackground,
+    onBackground = DashboardOnSurface,
+    surface = DashboardBackground,
+    onSurface = DashboardOnSurface,
+    surfaceVariant = DashboardSurfaceVariant,
+    onSurfaceVariant = DashboardOnSurfaceVariant,
+    outline = DashboardOutline,
+    error = DashboardError,
+    onError = Color.White
 )
 
 @Composable

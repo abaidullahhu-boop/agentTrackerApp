@@ -15,6 +15,13 @@ class CallMonitorService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        val prefs = getSharedPreferences("callcollector", MODE_PRIVATE)
+        val token = prefs.getString("token", null)
+        if (token.isNullOrBlank()) {
+            Log.d(tag, "No active session; stopping service")
+            stopSelf()
+            return
+        }
         callDetectionService = CallDetectionService(this)
         createNotificationChannel()
         startForeground(

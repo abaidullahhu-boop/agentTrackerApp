@@ -7,13 +7,14 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 class CallDatabase(context: Context) :
-    SQLiteOpenHelper(context, "call_collector_db", null, 1) {
+    SQLiteOpenHelper(context, "call_collector_db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""
             CREATE TABLE calls (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 number TEXT,
+                userId TEXT,
                 duration INTEGER,
                 type TEXT,
                 timestamp INTEGER,
@@ -23,13 +24,15 @@ class CallDatabase(context: Context) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        db.execSQL("DROP TABLE IF EXISTS calls")
-        onCreate(db)
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE calls ADD COLUMN userId TEXT DEFAULT ''")
+        }
     }
 
     fun insert(call: CallEntity) {
         val values = ContentValues().apply {
             put("number", call.number)
+            put("userId", call.userId)
             put("duration", call.duration)
             put("type", call.type)
             put("timestamp", call.timestamp)
@@ -38,10 +41,11 @@ class CallDatabase(context: Context) :
         writableDatabase.insert("calls", null, values)
     }
 
-    fun getPending(): List<CallEntity> {
+    fun getPending(userId: String): List<CallEntity> {
         val list = mutableListOf<CallEntity>()
         val cursor = readableDatabase.rawQuery(
-            "SELECT * FROM calls WHERE syncStatus = 'PENDING'", null
+            "SELECT * FROM calls WHERE syncStatus IN ('PENDING','FAILED') AND userId = ?",
+            arrayOf(userId)
         )
         cursor.use {
             while (it.moveToNext()) {
@@ -51,18 +55,22 @@ class CallDatabase(context: Context) :
         return list
     }
 
-    fun getTotalCount(): Int {
-        readableDatabase.rawQuery("SELECT COUNT(*) FROM calls", null).use { c ->
+    fun getTotalCount(userId: String): Int {
+        readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM calls WHERE userId = ?",
+            arrayOf(userId)
+        ).use { c ->
             if (c.moveToFirst()) return c.getLong(0).toInt()
         }
         return 0
     }
 
     /** Newest calls first */
-    fun getRecentCalls(limit: Int): List<CallEntity> {
+    fun getRecentCalls(userId: String, limit: Int): List<CallEntity> {
         val list = mutableListOf<CallEntity>()
         val cursor = readableDatabase.rawQuery(
-            "SELECT * FROM calls ORDER BY timestamp DESC LIMIT ?", arrayOf(limit.toString())
+            "SELECT * FROM calls WHERE userId = ? ORDER BY timestamp DESC LIMIT ?",
+            arrayOf(userId, limit.toString())
         )
         cursor.use {
             while (it.moveToNext()) {
@@ -72,9 +80,10 @@ class CallDatabase(context: Context) :
         return list
     }
 
-    fun getPendingCount(): Int {
+    fun getPendingCount(userId: String): Int {
         readableDatabase.rawQuery(
-            "SELECT COUNT(*) FROM calls WHERE syncStatus = 'PENDING'", null
+            "SELECT COUNT(*) FROM calls WHERE syncStatus = 'PENDING' AND userId = ?",
+            arrayOf(userId)
         ).use { c ->
             if (c.moveToFirst()) return c.getLong(0).toInt()
         }
@@ -90,6 +99,7 @@ class CallDatabase(context: Context) :
         }
         return CallEntity(
             id = it.getInt(it.getColumnIndexOrThrow("id")),
+            userId = it.getString(it.getColumnIndexOrThrow("userId")) ?: "",
             number = it.getString(it.getColumnIndexOrThrow("number")) ?: "",
             duration = it.getLong(it.getColumnIndexOrThrow("duration")),
             type = it.getString(it.getColumnIndexOrThrow("type")) ?: "",
@@ -106,5 +116,16 @@ class CallDatabase(context: Context) :
     fun markFailed(id: Int) {
         val values = ContentValues().apply { put("syncStatus", "FAILED") }
         writableDatabase.update("calls", values, "id = ?", arrayOf(id.toString()))
+    }
+
+    /** Rows captured before userId was aligned with login are still visible after fix. */
+    fun reassignEmptyUserId(toUserId: String): Int {
+        if (toUserId.isBlank()) return 0
+        return writableDatabase.update(
+            "calls",
+            ContentValues().apply { put("userId", toUserId) },
+            "userId IS NULL OR userId = ''",
+            null,
+        )
     }
 }

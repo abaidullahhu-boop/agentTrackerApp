@@ -1,7 +1,6 @@
 package com.st.callcollector
 
 import android.content.Context
-import android.util.Base64
 import android.database.Cursor
 import android.provider.CallLog
 import android.telephony.PhoneStateListener
@@ -19,7 +18,6 @@ import java.time.Instant
 class CallDetectionService(private val context: Context) {
 
     private val TAG = "CallCollector"
-    private val apiBaseUrl = "https://msj-app-ohhcy.ondigitalocean.app"
     private var lastState = TelephonyManager.CALL_STATE_IDLE
     private val db: CallDatabase? = try {
         CallDatabase(context)
@@ -95,6 +93,13 @@ class CallDetectionService(private val context: Context) {
 
     private fun readAndSaveCallLog() {
         try {
+            val token = context.getSharedPreferences("callcollector", Context.MODE_PRIVATE)
+                .getString("token", null)
+            if (token.isNullOrBlank()) {
+                Log.d(TAG, "Skipping call capture: user logged out")
+                return
+            }
+
             val cursor: Cursor? = context.contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
                 arrayOf(
@@ -114,7 +119,14 @@ class CallDetectionService(private val context: Context) {
                     val type = it.getInt(it.getColumnIndexOrThrow(CallLog.Calls.TYPE))
                     val date = it.getLong(it.getColumnIndexOrThrow(CallLog.Calls.DATE))
 
+                    val userId = SessionUserId.resolve(context)
+                    if (userId.isBlank()) {
+                        Log.w(TAG, "Skipping call capture: missing userId")
+                        return
+                    }
+
                     val entity = CallEntity(
+                        userId = userId,
                         number = number ?: "unknown",
                         duration = duration,
                         type = CallRecord.typeFromInt(type),
@@ -149,21 +161,24 @@ class CallDetectionService(private val context: Context) {
     private fun syncPendingCalls(db: CallDatabase): SyncSummary {
         val prefs = context.getSharedPreferences("callcollector", Context.MODE_PRIVATE)
         val token = prefs.getString("token", null).orEmpty()
-        val userId = prefs.getString("userId", null).orEmpty().ifBlank {
-            extractUserIdFromToken(token)
-        }
+        val userId = SessionUserId.resolve(context)
 
         if (token.isBlank() || userId.isBlank()) {
             Log.w(TAG, "Skipping sync: missing token or userId")
             return SyncSummary(
-                totalPending = db.getPending().size,
+                totalPending = 0,
                 syncedCount = 0,
                 failedCount = 0,
                 skippedMissingCredentials = true
             )
         }
 
-        val pendingCalls = db.getPending()
+        val reassigned = db.reassignEmptyUserId(userId)
+        if (reassigned > 0) {
+            Log.d(TAG, "Reassigned $reassigned call(s) to userId=$userId")
+        }
+
+        val pendingCalls = db.getPending(userId)
         var syncedCount = 0
         var failedCount = 0
         for (call in pendingCalls) {
@@ -185,6 +200,11 @@ class CallDetectionService(private val context: Context) {
     }
 
     private fun uploadCallLog(call: CallEntity, token: String, userId: String): Boolean {
+        val apiBaseUrl = CrmConfig.getBaseUrl(context)
+        if (apiBaseUrl.isNullOrBlank()) {
+            Log.w(TAG, "Skipping upload: CRM base URL not configured")
+            return false
+        }
         return try {
             val url = URL("$apiBaseUrl/api/call-logs")
             val conn = url.openConnection() as HttpURLConnection
@@ -201,6 +221,7 @@ class CallDetectionService(private val context: Context) {
                 put("phone_number", call.number)
                 put("call_duration", call.duration)
                 put("call_time", Instant.ofEpochMilli(call.timestamp).toString())
+                put("call_type", call.type)
             }
 
             OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
@@ -218,23 +239,6 @@ class CallDetectionService(private val context: Context) {
         } catch (e: Exception) {
             Log.e(TAG, "Call-log upload failed for id=${call.id}: ${e.message}")
             false
-        }
-    }
-
-    private fun extractUserIdFromToken(token: String): String {
-        return try {
-            val parts = token.split(".")
-            if (parts.size < 2) return ""
-            val payload = String(Base64.decode(parts[1], Base64.URL_SAFE or Base64.NO_WRAP))
-            val json = JSONObject(payload)
-            when {
-                json.has("user_id") && !json.isNull("user_id") -> json.getString("user_id")
-                json.has("userId") && !json.isNull("userId") -> json.getString("userId")
-                else -> ""
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Could not decode userId from token: ${e.message}")
-            ""
         }
     }
 
